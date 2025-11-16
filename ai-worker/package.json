@@ -1,0 +1,9 @@
+{
+  "name": "ai-worker",
+  "main": "worker.js",
+  "dependencies": {
+    "dotenv": "^16.6.1",
+    "amqplib": "^0.10.3",
+    "@google/genai": "^1.6.0"
+  }
+}

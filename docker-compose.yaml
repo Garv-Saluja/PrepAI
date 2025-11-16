@@ -1,0 +1,106 @@
+version: "3.8"
+
+services:
+
+  # =====================
+  # API GATEWAY
+  # =====================
+  api-gateway:
+    build: ./api-gateway
+    container_name: api-gateway
+    ports:
+      - "5000:5000"
+    env_file:
+      - ./global.env
+    depends_on:
+      - auth-service
+      - session-service
+      - question-service
+      - ai-worker
+    networks:
+      - ms-net
+
+  # =====================
+  # AUTH SERVICE
+  # =====================
+  auth-service:
+    build: ./auth-service
+    container_name: auth-service
+    env_file:
+      - ./global.env
+    ports:
+      - "${AUTH_PORT}:3001"
+    networks:
+      - ms-net
+
+  # =====================
+  # SESSION SERVICE
+  # =====================
+  session-service:
+    build: ./session-service
+    container_name: session-service
+    env_file:
+      - ./global.env
+    ports:
+      - "${SESSION_PORT}:3002"
+    networks:
+      - ms-net
+
+  # =====================
+  # QUESTION SERVICE
+  # =====================
+  question-service:
+    build: ./question-service
+    container_name: question-service
+    env_file:
+      - ./global.env
+    ports:
+      - "${QUESTION_PORT}:3003"
+    networks:
+      - ms-net
+
+  # =====================
+  # AI WORKER (Gemini Worker)
+  # =====================
+  ai-worker:
+    build: ./ai-worker
+    container_name: ai-worker
+    env_file:
+      - ./global.env
+    depends_on:
+      - rabbitmq
+    restart: always
+    networks:
+      - ms-net
+
+  # =====================
+  # REDIS (Cache / Token blacklist)
+  # =====================
+  redis:
+    image: redis:latest
+    container_name: redis
+    restart: always
+    ports:
+      - "6379:6379"
+    networks:
+      - ms-net
+
+  # =====================
+  # RABBITMQ (Message Queue)
+  # =====================
+  rabbitmq:
+    image: rabbitmq:3-management
+    container_name: rabbitmq
+    restart: always
+    ports:
+      - "5672:5672"     # AMQP
+      - "15672:15672"   # Management UI
+    networks:
+      - ms-net
+
+# =====================
+# DOCKER NETWORK
+# =====================
+networks:
+  ms-net:
+    driver: bridge
