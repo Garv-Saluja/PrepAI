@@ -7,15 +7,32 @@ const questionRoutes = require("./routes/questionRoutes");
 const app = express();
 app.use(express.json());
 
-// DB connect
+/* ===============================
+   DB CONNECT (ENV SAFE)
+=============================== */
+if (!process.env.MONGO_URI) {
+  console.error("MONGO_URI is missing in environment");
+  process.exit(1);
+}
+
 mongoose
   .connect(process.env.MONGO_URI)
   .then(() => console.log("Question Service DB Connected"))
-  .catch(err => console.log("MongoDB Error:", err));
+  .catch((err) => {
+    console.error("MongoDB connection error:", err.message);
+    process.exit(1);
+  });
 
-// FIX: mount routes correctly
+/* ===============================
+   ROUTES
+=============================== */
 app.use("/", questionRoutes);
 
-app.listen(process.env.QUESTION_PORT, () =>
-  console.log(`Question Service running on ${process.env.QUESTION_PORT}`)
-);
+/* ===============================
+   START SERVER (ENV SAFE)
+=============================== */
+const PORT = process.env.PORT || 3000;
+
+app.listen(PORT, () => {
+  console.log(`Question Service running on port ${PORT}`);
+});

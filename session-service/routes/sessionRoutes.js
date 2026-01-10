@@ -6,10 +6,11 @@ const {
   getSessionById,
   getMySessions,
   deleteSession,
+
 } = require("../controllers/sessionController");
 
 const { protect } = require("../middlewares/authMiddleware");
-
+const uploadResume=require("../middlewares/resumeUpload");
 // Debug log
 console.log(" Loaded session routes:");
 console.log({
@@ -29,6 +30,6 @@ if (!deleteSession) console.log(" deleteSession NOT FOUND!");
 router.post("/create", protect, createSession);        // POST /sessions/create
 router.get("/my-sessions", protect, getMySessions);    // GET /sessions/my-sessions
 router.get("/:id", protect, getSessionById);           // GET /sessions/:id
-router.delete("/:id", protect, deleteSession);         // DELETE /sessions/:id
+router.delete("/:id", protect, deleteSession);        // DELETE /sessions/:id
 
 module.exports = router;

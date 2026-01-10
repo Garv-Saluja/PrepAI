@@ -1,123 +1,226 @@
 require("dotenv").config();
 const express = require("express");
 const cors = require("cors");
+const multer = require("multer");
 const { createProxyMiddleware } = require("http-proxy-middleware");
-const publishToQueue = require("./publishToQueue");
-const sendRPC = require("./rpcClient");
+const { initRPC, sendRPC } = require("./rpcClient");
+
 const app = express();
 
-// CORS
+/* ======================================================
+   BASIC LOGGER
+====================================================== */
+app.use((req, res, next) => {
+  console.log("\n[GATEWAY]");
+  console.log("Method:", req.method);
+  console.log("URL:", req.originalUrl);
+  console.log("Content-Type:", req.headers["content-type"]);
+  next();
+});
+
+/* ======================================================
+   CORS (ENV BASED)
+====================================================== */
 app.use(
   cors({
-    origin: "http://localhost:5173",
-    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
-    allowedHeaders: ["Content-Type", "Authorization"],
+    origin: process.env.CLIENT_URL,
     credentials: true,
+    methods: ["GET", "POST", "PUT", "PATCH", "DELETE"],
+    allowedHeaders: ["Authorization", "Content-Type"],
   })
 );
 
+/* ======================================================
+   MULTER
+====================================================== */
+const upload = multer({
+  storage: multer.memoryStorage(),
+});
+
+/* ======================================================
+   JSON BODY PARSER
+====================================================== */
 app.use(express.json());
 
-/* -----------------------------------------------------
-   UNIVERSAL PROXY WITH DEBUG LOGS
------------------------------------------------------ */
-function generateProxy(prefix, target) {
+/* ======================================================
+   JSON PROXY HELPER
+====================================================== */
+function jsonProxy(prefix, target) {
   return createProxyMiddleware({
     target,
     changeOrigin: true,
+    pathRewrite: { [`^${prefix}`]: "" },
 
-    pathRewrite: {
-      [`^${prefix}`]: "",
-    },
-
-    onProxyReq: (proxyReq, req, res) => {
-      console.log("\n-------------------------------------------");
-      console.log(`🔀 Proxy Request → ${target}${req.url}`);
-      console.log("Method:", req.method);
-      console.log("Original URL:", req.originalUrl);
-      console.log("Headers received:", req.headers);
-
-      /* FORWARD AUTH */
+    onProxyReq(proxyReq, req) {
       if (req.headers.authorization) {
-        console.log("Forwarding Authorization:", req.headers.authorization);
         proxyReq.setHeader("Authorization", req.headers.authorization);
-      } else {
-        console.log("No Authorization header to forward");
       }
 
-      /* FORWARD BODY */
       if (
         req.method !== "GET" &&
-        req.body &&
-        Object.keys(req.body).length > 0
+        req.headers["content-type"]?.includes("application/json") &&
+        req.body
       ) {
         const bodyData = JSON.stringify(req.body);
-        console.log(" Forwarding Body:", req.body);
-
         proxyReq.setHeader("Content-Type", "application/json");
         proxyReq.setHeader("Content-Length", Buffer.byteLength(bodyData));
         proxyReq.write(bodyData);
-      } else {
-        console.log(" No body to forward");
       }
+    },
+
+    onError(err) {
+      console.error("[GATEWAY] Proxy error:", err.message);
     },
   });
 }
 
-/* MICROSERVICES */
+/* ======================================================
+   AUTH SERVICE
+====================================================== */
 app.use(
   "/auth",
-  generateProxy("/auth", `http://auth-service:${process.env.AUTH_PORT}`)
+  jsonProxy("/auth", process.env.AUTH_SERVICE_URL)
 );
 
+/* ======================================================
+   RESUME → FULL SESSION FLOW
+====================================================== */
+app.post(
+  "/sessions/create-from-resume",
+  upload.single("resume"),
+  async (req, res) => {
+    try {
+      if (!req.file) {
+        return res.status(400).json({
+          success: false,
+          message: "Resume file is required",
+        });
+      }
+
+      const token = req.headers.authorization;
+
+      /* 1️⃣ Parse resume */
+      const parsed = await sendRPC("ai_jobs", {
+        type: "parse_resume",
+        file: req.file.buffer.toString("base64"),
+      });
+
+      const { role, experience, topics } = parsed;
+
+      /* 2️⃣ Create session */
+      const sessionRes = await fetch(
+        `${process.env.SESSION_SERVICE_URL}/create`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: token,
+          },
+          body: JSON.stringify({
+            role,
+            experience,
+            topicsToFocus: Array.isArray(topics)
+              ? topics.join(", ")
+              : topics,
+            description: "Generated from resume",
+          }),
+        }
+      );
+
+      const sessionData = await sessionRes.json();
+      if (!sessionData?.session?._id) {
+        throw new Error("Session creation failed");
+      }
+
+      const sessionId = sessionData.session._id;
+
+      /* 3️⃣ Generate questions */
+      const questions = await sendRPC("ai_jobs", {
+        type: "generate_questions",
+        role,
+        experience,
+        topicsToFocus: topics,
+        numberOfQuestions: 10,
+      });
+
+      /* 4️⃣ Attach questions */
+      await fetch(
+        `${process.env.QUESTION_SERVICE_URL}/add`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: token,
+          },
+          body: JSON.stringify({
+            sessionId,
+            questions,
+          }),
+        }
+      );
+
+      res.status(201).json({ success: true, sessionId });
+    } catch (err) {
+      console.error("[GATEWAY] Resume flow error:", err.message);
+      res.status(500).json({
+        success: false,
+        message: "Resume session creation failed",
+      });
+    }
+  }
+);
+
+/* ======================================================
+   SESSION SERVICE
+====================================================== */
 app.use(
   "/sessions",
-  generateProxy("/sessions", `http://session-service:${process.env.SESSION_PORT}`)
+  jsonProxy("/sessions", process.env.SESSION_SERVICE_URL)
 );
 
+/* ======================================================
+   QUESTION SERVICE
+====================================================== */
 app.use(
   "/questions",
-  generateProxy("/questions", `http://question-service:${process.env.QUESTION_PORT}`)
+  jsonProxy("/questions", process.env.QUESTION_SERVICE_URL)
 );
 
-
-/* -----------------------------------------
-   AI → GENERATE QUESTIONS
------------------------------------------- */
+/* ======================================================
+   AI RPC ROUTES
+====================================================== */
 app.post("/ai/generate-questions", async (req, res) => {
   try {
     const result = await sendRPC("ai_jobs", {
       type: "generate_questions",
-      ...req.body
+      ...req.body,
     });
-
     res.json(result);
-  } catch (err) {
-    console.error("AI RPC Error:", err);
+  } catch {
     res.status(500).json({ message: "AI worker error" });
   }
 });
 
-/* -----------------------------------------
-   AI → GENERATE EXPLANATION
------------------------------------------- */
 app.post("/ai/generate-explanation", async (req, res) => {
   try {
     const result = await sendRPC("ai_jobs", {
       type: "explain_question",
-      ...req.body
+      ...req.body,
     });
-
     res.json(result);
-  } catch (err) {
-    console.error("AI RPC Error:", err);
+  } catch {
     res.status(500).json({ message: "AI worker error" });
   }
 });
 
+/* ======================================================
+   START SERVER (ENV SAFE)
+====================================================== */
+(async () => {
+  await initRPC();
 
-
-/* START SERVER */
-app.listen(process.env.GATEWAY_PORT, () =>
-  console.log(` API Gateway running at port ${process.env.GATEWAY_PORT}`)
-);
+  const PORT = process.env.PORT || 3000;
+  app.listen(PORT, () => {
+    console.log(`[GATEWAY] API Gateway running on port ${PORT}`);
+  });
+})();

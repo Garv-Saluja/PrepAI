@@ -3,45 +3,59 @@ import { BASE_URL } from "./apiPaths";
 
 const axiosInstance = axios.create({
   baseURL: BASE_URL,
-  timeout: 80000,
+  timeout: 30000, // lower timeout prevents hanging auth
   headers: {
-    "Content-Type": "application/json",
     Accept: "application/json",
   },
 });
 
-//Request interceptor
+/* ===============================
+   REQUEST INTERCEPTOR
+=============================== */
 axiosInstance.interceptors.request.use(
   (config) => {
-    const accessToken = localStorage.getItem("token");
-    if (accessToken) {
-      config.headers.Authorization = `Bearer ${accessToken}`;
+    const token = localStorage.getItem("token");
+
+    if (token) {
+      config.headers.Authorization = `Bearer ${token}`;
     }
+
+    // 🔥 IMPORTANT: Let browser handle multipart headers
+    if (config.data instanceof FormData) {
+      delete config.headers["content-type"];
+      delete config.headers["Content-Type"];
+    }
+
     return config;
   },
-  (error) => {
-    return Promise.reject(error);
-  }
+  (error) => Promise.reject(error)
 );
 
-//Response Interceptor
+/* ===============================
+   RESPONSE INTERCEPTOR
+=============================== */
 axiosInstance.interceptors.response.use(
-  (response) => {
-    return response;
-  },
+  (response) => response,
+
   (error) => {
-    //Handle common error globally
-    if (error.response) {
-      if (error.response.status === 401) {
-        //Redirect to login page
-        window.location.href = "/";
-      } else if (error.response.status === 500) {
-        console.error(`Server error. Please try again later.`);
-      } else if (error.code === "ECONNABORTED") {
-        console.error(`Request timeout. Please try again.`);
-      }
+    // Network / proxy / abort errors
+    if (!error.response) {
+      console.error("Network / Proxy error:", error.message);
       return Promise.reject(error);
     }
+
+    const { status } = error.response;
+
+    if (status === 401) {
+      localStorage.removeItem("token");
+
+      // Avoid redirect loops
+      if (!window.location.pathname.includes("/login")) {
+        window.location.href = "/";
+      }
+    }
+
+    return Promise.reject(error);
   }
 );
 

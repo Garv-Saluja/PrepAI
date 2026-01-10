@@ -38,6 +38,7 @@ const Signup = ({ setCurrentPage }) => {
 
         if (!validateEmail) {
             setError("Please Enter a valid Email Address.")
+            return;
         }
 
         if (!password) {

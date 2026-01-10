@@ -3,20 +3,37 @@ version: "3.8"
 services:
 
   # =====================
+  # CLIENT (FRONTEND)
+  # =====================
+  client:
+    build: ./client
+    container_name: prepai-client
+    ports:
+      - "5173:80"
+    depends_on:
+      - api-gateway
+    networks:
+      - ms-net
+
+  # =====================
   # API GATEWAY
   # =====================
   api-gateway:
     build: ./api-gateway
     container_name: api-gateway
     ports:
-      - "5000:5000"
+      - "3000:3000"
     env_file:
       - ./global.env
     depends_on:
-      - auth-service
-      - session-service
-      - question-service
-      - ai-worker
+      rabbitmq:
+        condition: service_healthy
+      auth-service:
+        condition: service_started
+      session-service:
+        condition: service_started
+      question-service:
+        condition: service_started
     networks:
       - ms-net
 
@@ -28,8 +45,6 @@ services:
     container_name: auth-service
     env_file:
       - ./global.env
-    ports:
-      - "${AUTH_PORT}:3001"
     networks:
       - ms-net
 
@@ -41,8 +56,6 @@ services:
     container_name: session-service
     env_file:
       - ./global.env
-    ports:
-      - "${SESSION_PORT}:3002"
     networks:
       - ms-net
 
@@ -54,13 +67,11 @@ services:
     container_name: question-service
     env_file:
       - ./global.env
-    ports:
-      - "${QUESTION_PORT}:3003"
     networks:
       - ms-net
 
   # =====================
-  # AI WORKER (Gemini Worker)
+  # AI WORKER
   # =====================
   ai-worker:
     build: ./ai-worker
@@ -68,38 +79,42 @@ services:
     env_file:
       - ./global.env
     depends_on:
-      - rabbitmq
+      rabbitmq:
+        condition: service_healthy
     restart: always
     networks:
       - ms-net
 
   # =====================
-  # REDIS (Cache / Token blacklist)
+  # REDIS
   # =====================
   redis:
     image: redis:latest
     container_name: redis
     restart: always
-    ports:
-      - "6379:6379"
     networks:
       - ms-net
 
   # =====================
-  # RABBITMQ (Message Queue)
+  # RABBITMQ
   # =====================
   rabbitmq:
     image: rabbitmq:3-management
     container_name: rabbitmq
     restart: always
     ports:
-      - "5672:5672"     # AMQP
-      - "15672:15672"   # Management UI
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
     networks:
       - ms-net
 
 # =====================
-# DOCKER NETWORK
+# NETWORK
 # =====================
 networks:
   ms-net:

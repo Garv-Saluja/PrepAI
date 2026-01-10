@@ -1,6 +1,5 @@
 const Session = require("../models/Session");
 const Question = require("../models/Question");
-
 /* -------------------------------------------------------
    CREATE SESSION
 ------------------------------------------------------- */
@@ -46,6 +45,7 @@ const createSession = async (req, res) => {
     res.status(500).json({ success: false, message: "Server Error" });
   }
 };
+
 
 /* -------------------------------------------------------
    GET SESSION BY ID

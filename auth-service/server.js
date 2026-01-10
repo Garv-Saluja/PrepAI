@@ -6,13 +6,33 @@ const authRoutes = require("./routes/authRoutes");
 const app = express();
 app.use(express.json());
 
-mongoose.connect(process.env.MONGO_URI)
-  .then(() => console.log("Auth DB connected"))
-  .catch(err => console.error(err));
+/* ===============================
+   DB CONNECT (ENV SAFE)
+=============================== */
+if (!process.env.MONGO_URI) {
+  console.error("MONGO_URI is missing in environment");
+  process.exit(1);
+}
 
-// FIX: Remove /auth prefix here
+mongoose
+  .connect(process.env.MONGO_URI)
+  .then(() => console.log("Auth DB connected"))
+  .catch((err) => {
+    console.error("MongoDB connection error:", err.message);
+    process.exit(1);
+  });
+
+/* ===============================
+   ROUTES
+=============================== */
+// keep this same (NO CHANGE)
 app.use("/", authRoutes);
 
-app.listen(process.env.AUTH_PORT, () =>
-  console.log(`Auth Service running at ${process.env.AUTH_PORT}`)
-);
+/* ===============================
+   START SERVER (ENV SAFE)
+=============================== */
+const PORT = process.env.PORT || 3000;
+
+app.listen(PORT, () => {
+  console.log(`Auth Service running on port ${PORT}`);
+});

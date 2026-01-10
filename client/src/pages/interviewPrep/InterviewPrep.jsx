@@ -43,29 +43,62 @@ const InterviewPrep = () => {
   };
 
   /* ---------------------------------------
-      CONCEPT EXPLANATION
+      AI CONCEPT EXPLANATION (FIXED)
   --------------------------------------- */
-  const generateConceptExplanation = async (question) => {
-    try {
-      setErrorMsg("");
-      setExplanation(null);
-      setIsLoading(true);
-      setOpenLeanMoreDrawer(true);
+const generateConceptExplanation = async (question) => {
+  try {
+    setErrorMsg("");
+    setExplanation(null);
+    setIsLoading(true);
+    setOpenLeanMoreDrawer(true);
 
-      const response = await axiosInstance.post(
-        API_PATHS.AI.GENERATE_EXPLANATION,
-        { question }
-      );
+    const res = await axiosInstance.post(
+      API_PATHS.AI.GENERATE_EXPLANATION,
+      { question }
+    );
 
-      if (response.data) {
-        setExplanation(response.data);
-      }
-    } catch (error) {
-      setErrorMsg("Failed to generate explanation, please try again.");
-    } finally {
-      setIsLoading(false);
+    let raw = res.data;
+    let title = "Interview Concept Explanation";
+    let text = "";
+
+    // Object response
+    if (typeof raw === "object" && raw !== null) {
+      title = raw.title || title;
+      text = raw.explanation || "";
     }
-  };
+
+    // String response (JSON OR text)
+    else if (typeof raw === "string") {
+      try {
+        const parsed = JSON.parse(raw);
+        title = parsed.title || title;
+        text = parsed.explanation || raw;
+      } catch {
+        text = raw;
+      }
+    }
+
+    // 🔥 HARD CLEAN (NO JSON CAN SURVIVE THIS)
+    text = text
+      .replace(/^\s*Interview Concept Explanation/i, "")
+      .replace(/\{[\s\S]*?"explanation"\s*:\s*"/i, "")
+      .replace(/"\s*\}$/i, "")
+      .replace(/^\s*\{[\s\S]*?\}/, "")
+      .trim();
+
+    setExplanation({
+      title,
+      explanation: text,
+    });
+  } catch (err) {
+    console.error("Explanation error:", err);
+    setErrorMsg("Failed to generate explanation");
+  } finally {
+    setIsLoading(false);
+  }
+};
+
+
 
   /* ---------------------------------------
      PIN TOGGLE
@@ -76,7 +109,9 @@ const InterviewPrep = () => {
         API_PATHS.QUESTION.PIN(questionId)
       );
 
-      if (response.data?.question) fetchSessionDetailsById();
+      if (response.data?.question) {
+        fetchSessionDetailsById();
+      }
     } catch (error) {
       console.error("Pin error:", error);
     }
@@ -95,7 +130,7 @@ const InterviewPrep = () => {
           role: sessionData?.role,
           experience: sessionData?.experience,
           topicsToFocus: sessionData?.topicsToFocus,
-          numberOfQuestions: 10, // FIXED
+          numberOfQuestions: 10,
         }
       );
 
@@ -114,6 +149,7 @@ const InterviewPrep = () => {
         fetchSessionDetailsById();
       }
     } catch (error) {
+      console.error("Load more questions error:", error);
       setErrorMsg("Failed to add more questions.");
     } finally {
       setIsUpdateLoader(false);
@@ -200,32 +236,27 @@ const InterviewPrep = () => {
           </div>
         </div>
 
-        {/* Drawer */}
-       <Drawer
-  isOpen={openLeanMoreDrawer}
-  onClose={() => setOpenLeanMoreDrawer(false)}
-  title={
-    isLoading 
-      ? "Loading..." 
-      : explanation?.title || "Explanation"
-  }
->
-  {/* Error Message */}
-  {errorMsg && (
-    <p className="flex gap-2 text-sm text-amber-600 font-medium">
-      <LuCircleAlert className="mt-1" /> {errorMsg}
-    </p>
-  )}
+        {/* ---------------- DRAWER ---------------- */}
+        <Drawer
+          isOpen={openLeanMoreDrawer}
+          onClose={() => setOpenLeanMoreDrawer(false)}
+          title={isLoading ? "Generating explanation..." : explanation?.title}
+        >
+          {/* Error */}
+          {errorMsg && (
+            <p className="flex gap-2 text-sm text-amber-600 font-medium">
+              <LuCircleAlert className="mt-1" /> {errorMsg}
+            </p>
+          )}
 
-  {/* Loading State */}
-  {isLoading && <SkeletonLoader />}
+          {/* Loading */}
+          {isLoading && <SkeletonLoader />}
 
-  {/* Explanation */}
-  {!isLoading && explanation && (
-    <AiResponsePreview content={explanation.explanation} />
-  )}
-</Drawer>
-
+          {/* Explanation */}
+          {!isLoading && explanation?.explanation && (
+            <AiResponsePreview content={explanation.explanation} />
+          )}
+        </Drawer>
       </div>
     </DashboardLayout>
   );

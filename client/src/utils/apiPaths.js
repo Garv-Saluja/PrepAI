@@ -1,7 +1,4 @@
-export const BASE_URL =
-  import.meta.env.MODE === "development"
-    ? "http://localhost:5000"   // API Gateway (Node.js)
-    : "/";                      // Production (same domain)
+export const BASE_URL = import.meta.env.VITE_API_BASE_URL;
 
 export const API_PATHS = {
   AUTH: {
@@ -22,6 +19,7 @@ export const API_PATHS = {
   SESSION: {
     CREATE: "/sessions/create",
     GET_ALL: "/sessions/my-sessions",
+    CREATE_FROM_RESUME: "/sessions/create-from-resume",
     GET_ONE: (id) => `/sessions/${id}`,
     DELETE: (id) => `/sessions/${id}`,
   },

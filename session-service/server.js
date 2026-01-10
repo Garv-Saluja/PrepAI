@@ -6,15 +6,32 @@ const sessionRoutes = require("./routes/sessionRoutes");
 const app = express();
 app.use(express.json());
 
-// Connect MongoDB
+/* ===============================
+   DB CONNECT (ENV SAFE)
+=============================== */
+if (!process.env.MONGO_URI) {
+  console.error("MONGO_URI is missing in environment");
+  process.exit(1);
+}
+
 mongoose
   .connect(process.env.MONGO_URI)
   .then(() => console.log("Session Service DB Connected"))
-  .catch((err) => console.error("Mongo Error:", err));
+  .catch((err) => {
+    console.error("MongoDB connection error:", err.message);
+    process.exit(1);
+  });
 
-// FIX: mount at root
+/* ===============================
+   ROUTES
+=============================== */
 app.use("/", sessionRoutes);
 
-app.listen(process.env.SESSION_PORT, () =>
-  console.log(`Session Service running at port ${process.env.SESSION_PORT}`)
-);
+/* ===============================
+   START SERVER (ENV SAFE)
+=============================== */
+const PORT = process.env.PORT || 3000;
+
+app.listen(PORT, () => {
+  console.log(`Session Service running on port ${PORT}`);
+});
